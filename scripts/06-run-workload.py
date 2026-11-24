@@ -14,6 +14,7 @@ parser.add_argument("--input", required=True)
 parser.add_argument("--host", default="cdn.test")
 parser.add_argument("--limit", type=int, default=100)
 parser.add_argument("--output", required=True)
+parser.add_argument("--run-id", required=True)
 args = parser.parse_args()
 
 if args.limit < 1:
@@ -90,6 +91,7 @@ with output.open("x", newline="", encoding="utf-8") as handle:
                 headers={
                     "Connection": "close",
                     "Accept-Encoding": "identity",
+                    "X-CDN-Run": args.run_id,
                 },
             )
             response = connection.getresponse()

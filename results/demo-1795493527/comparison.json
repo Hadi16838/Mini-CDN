@@ -1,0 +1,18 @@
+{
+  "scope": "Reduced demo: 1000 requests, alpha 0.8, 8 workers",
+  "cache_start": "Existing cache contents; not cleared",
+  "origin_p50_ms": 1059.073,
+  "origin_p95_ms": 1969.291,
+  "cdn_p50_ms": 344.932,
+  "cdn_p95_ms": 632.666,
+  "cdn_cache_hit_ratio_pct": 53.7,
+  "origin_requests_without_cdn": 1000,
+  "origin_requests_with_cdn": 463,
+  "origin_body_bytes_without_cdn": 102400000,
+  "origin_body_bytes_with_cdn": 47411200,
+  "offload_validation_passed": true,
+  "origin_requests_avoided": 537,
+  "origin_request_offload_pct": 53.69999999999999,
+  "origin_body_bytes_avoided": 54988800,
+  "origin_body_byte_offload_pct": 53.69999999999999
+}

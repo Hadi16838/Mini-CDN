@@ -1,0 +1,8 @@
+{
+  "run_id": "demo-1795493527-cdn",
+  "host": "cdn.test",
+  "workers": 8,
+  "requests": 1000,
+  "input": "/home/vboxuser/mini-cdn/results/demo-1795493527/workload-1000.csv",
+  "input_sha256": "22242db225114dd29a3cf3004a88340408dd8b32e99ec2f423e15d74d2a19a4c"
+}

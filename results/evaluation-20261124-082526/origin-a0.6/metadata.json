@@ -1,0 +1,8 @@
+{
+  "run_id": "evaluation-20261124-082526-origin-a0.6",
+  "host": "10.10.6.10",
+  "workers": 8,
+  "requests": 10000,
+  "input": "/home/vboxuser/mini-cdn/workload/zipf-a0.6-n10000-s42.csv",
+  "input_sha256": "ae7947c3ed6a56dc3c4f017a0e50ef9292e1c18a361526db1a73808b248b6a24"
+}

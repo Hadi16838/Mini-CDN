@@ -1,0 +1,4 @@
+qdisc noqueue 0: dev lo root refcnt 2 
+qdisc noqueue 0: dev r1a0 root refcnt 2 
+qdisc noqueue 0: dev r1b0 root refcnt 2 
+qdisc netem 8001: dev r1r2 root refcnt 17 limit 1000 delay 20ms seed 2475190102076738192

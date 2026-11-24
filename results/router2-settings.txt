@@ -1,0 +1,8 @@
+qdisc noqueue 0: dev lo root refcnt 2 
+qdisc netem 8002: dev r2r1 root refcnt 17 limit 1000 delay 20ms seed 17163303223201223789
+qdisc noqueue 0: dev srvbr root refcnt 2 
+qdisc noqueue 0: dev r2dns root refcnt 2 
+qdisc netem 8003: dev r2e1 root refcnt 17 limit 1000 delay 5ms seed 16294450950488142390
+qdisc netem 8004: dev r2e2 root refcnt 17 limit 1000 delay 15ms seed 1107507239303914021
+qdisc netem 8005: dev r2e3 root refcnt 17 limit 1000 delay 30ms seed 15905127138684305121
+qdisc netem 8006: dev r2org root refcnt 17 limit 1000 delay 80ms seed 472142703922749058

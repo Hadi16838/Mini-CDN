@@ -1,0 +1,16 @@
+{
+  "run_id": "evaluation-20261124-082526-origin-a0.6",
+  "host": "10.10.6.10",
+  "workers": 8,
+  "requests": 10000,
+  "input": "/home/vboxuser/mini-cdn/workload/zipf-a0.6-n10000-s42.csv",
+  "input_sha256": "ae7947c3ed6a56dc3c4f017a0e50ef9292e1c18a361526db1a73808b248b6a24",
+  "successful": 10000,
+  "failed": 0,
+  "p50_ms": 938.3145,
+  "p95_ms": 1404.149,
+  "cache_hits": 0,
+  "successful_cache_responses": 0,
+  "cache_hit_ratio_pct": null,
+  "elapsed_seconds": 1219.23
+}

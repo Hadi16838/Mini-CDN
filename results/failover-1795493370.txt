@@ -1,0 +1,11 @@
+Before failure: {"client_a": {"ok": true, "edge": "edge1"}, "client_b": {"ok": true, "edge": "edge2"}}
+{
+  "client_a_fallback": "edge3",
+  "observed_recovery_seconds": 3.741,
+  "client_b_during_failure": {
+    "ok": true,
+    "edge": "edge2"
+  }
+}
+edge1 unpaused.
+Recovery verified: client A is back on edge1.

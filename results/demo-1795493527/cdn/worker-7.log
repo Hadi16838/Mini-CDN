@@ -1,0 +1,20 @@
+Completed 10/125 | Failures: 0
+Completed 20/125 | Failures: 0
+Completed 30/125 | Failures: 0
+Completed 40/125 | Failures: 0
+Completed 50/125 | Failures: 0
+Completed 60/125 | Failures: 0
+Completed 70/125 | Failures: 0
+Completed 80/125 | Failures: 0
+Completed 90/125 | Failures: 0
+Completed 100/125 | Failures: 0
+Completed 110/125 | Failures: 0
+Completed 120/125 | Failures: 0
+Completed 125/125 | Failures: 0
+
+Successful: 125
+Failed: 0
+Successful-request p50: 350.34 ms
+Successful-request p95: 627.41 ms
+Cache HIT ratio among successful cache responses: 54.40%
+Saved results: /home/vboxuser/mini-cdn/results/demo-1795493527/cdn/worker-7.csv
