@@ -1,33 +1,30 @@
 services:
   origin:
     image: nginx:stable-alpine
-    ports:
-      - "127.0.0.1:8080:80"
+    network_mode: none
     volumes:
       - ./origin/content:/usr/share/nginx/html:ro
 
   edge1:
     image: nginx:stable-alpine
+    network_mode: none
     depends_on:
       - origin
-    ports:
-      - "127.0.0.1:8081:80"
     volumes:
-      - ./edge1/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./edge1/conf.d:/etc/nginx/conf.d:ro
+
   edge2:
     image: nginx:stable-alpine
+    network_mode: none
     depends_on:
       - origin
-    ports:
-      - "127.0.0.1:8082:80"
     volumes:
-      - ./edge2/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./edge2/conf.d:/etc/nginx/conf.d:ro
 
   edge3:
     image: nginx:stable-alpine
+    network_mode: none
     depends_on:
       - origin
-    ports:
-      - "127.0.0.1:8083:80"
     volumes:
-      - ./edge3/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./edge3/conf.d:/etc/nginx/conf.d:ro
