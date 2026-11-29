@@ -1,0 +1,191 @@
+MINI CDN - DEMONSTRATION AND COMMAND REFERENCE
+=============================================
+Run commands in Ubuntu from ~/mini-cdn. This is a reference guide,
+not a shell script. Run each section separately. Keep DNS running
+in a separate terminal. Do not paste the entire file into a shell.
+
+1. OPTIONAL: PREPARE A STOPPED SYSTEM FOR DEMONSTRATION
+-----------------------------------------------------
+Stop the foreground DNS process with Ctrl+C in its own terminal.
+cd ~/mini-cdn
+sudo docker compose stop
+sudo docker compose ps -a
+
+2. START DOCKER AND CONTAINERS (TERMINAL 1)
+-----------------------------------------
+cd ~/mini-cdn
+sudo systemctl start docker
+sudo docker compose start
+sudo docker compose ps
+
+If containers do not exist, use instead:
+sudo docker compose up -d
+
+Expected: origin, edge1, edge2 and edge3 running.
+
+3. RESTORE NETWORK AND IP ADDRESS MAPPING
+----------------------------------------
+sudo ip netns list
+
+If the VM was rebooted and the namespaces are missing, inspect the
+initial setup scripts before running them in order:
+cat scripts/01-routing.sh
+cat scripts/02-connect-servers.sh
+cat scripts/03-dns-network.sh
+
+Initial topology setup (only if missing; verify script prerequisites):
+sudo bash scripts/01-routing.sh
+sudo bash scripts/02-connect-servers.sh
+sudo bash scripts/03-dns-network.sh
+
+If namespaces already exist and containers were restarted, reconnect:
+sudo bash scripts/reconnect-origin.sh
+sudo bash scripts/reconnect-edges.sh
+
+Verify addressing and connectivity:
+sudo ip netns list
+sudo ip netns exec cdn-client-a ip -br addr
+sudo ip netns exec cdn-client-b ip -br addr
+sudo ip netns exec cdn-dns ip -br addr
+sudo ip netns exec cdn-client-a ip route
+sudo ip netns exec cdn-client-a ping -c 3 10.10.6.10
+sudo ip netns exec cdn-client-a ping -c 3 10.10.3.10
+
+4. START DNS SERVER (TERMINAL 2)
+-------------------------------
+cd ~/mini-cdn
+ls -la dns
+
+If the DNS program is named dns_server.py, run:
+sudo ip netns exec cdn-dns python3 dns/dns_server.py
+
+If the name differs, substitute the actual DNS server filename and
+any arguments required by the program. The filename and arguments
+have not been verified against the current source code.
+Keep this terminal running; Ctrl+C stops DNS.
+
+5. VERIFY DNS AND DEMONSTRATE ROUTING (TERMINAL 1)
+------------------------------------------------
+sudo ip netns exec cdn-dns ss -lunp
+sudo ip netns exec cdn-client-a cat /etc/resolv.conf
+sudo ip netns exec cdn-client-a dig cdn.test +short
+sudo ip netns exec cdn-client-b dig cdn.test +short
+sudo ip netns exec cdn-client-a curl --noproxy '*' -i http://cdn.test/cache-test.txt
+sudo ip netns exec cdn-client-b curl --noproxy '*' -i http://cdn.test/cache-test.txt
+
+Show DNS logs and X-Edge headers. Different clients may receive
+ different edges depending on the routing policy and edge health.
+
+6. DIRECT ORIGIN BASELINE
+------------------------
+sudo ip netns exec cdn-client-a curl --noproxy '*' -i http://10.10.6.10/cache-test.txt
+
+Direct IP access bypasses CDN edge selection and DNS resolution.
+
+7. CACHE MISS AND HIT
+---------------------
+DEMO=$(date +%s)
+sudo ip netns exec cdn-client-a curl --noproxy '*' -i "http://cdn.test/cache-test.txt?demo=$DEMO"
+sudo ip netns exec cdn-client-a curl --noproxy '*' -i "http://cdn.test/cache-test.txt?demo=$DEMO"
+
+Expected: MISS then HIT, with the same X-Edge and HTTP 200 status.
+This assumes the cache key includes query parameters and DNS selects
+ the same edge. If edges differ, pin the selected edge for this test:
+EDGE_IP=$(sudo ip netns exec cdn-client-a dig cdn.test +short | head -n 1)
+DEMO=$(date +%s%N)
+sudo ip netns exec cdn-client-a curl --noproxy '*' --resolve "cdn.test:80:$EDGE_IP" -i "http://cdn.test/cache-test.txt?demo=$DEMO"
+sudo ip netns exec cdn-client-a curl --noproxy '*' --resolve "cdn.test:80:$EDGE_IP" -i "http://cdn.test/cache-test.txt?demo=$DEMO"
+
+--resolve bypasses DNS for this controlled cache test, while retaining
+Host: cdn.test. If the cache key ignores query parameters, use a new
+valid origin file instead. Check the actual response headers.
+
+Optional: show Nginx configuration and cache files:
+sudo docker compose exec edge1 nginx -T
+sudo docker compose exec edge1 ls -R /var/cache/nginx/mini
+
+8. LATENCY COMPARISON
+---------------------
+sudo ip netns exec cdn-client-a curl --noproxy '*' -sS -o /dev/null -w 'Origin: HTTP %{http_code}, total %{time_total}s\n' http://10.10.6.10/cache-test.txt
+sudo ip netns exec cdn-client-a curl --noproxy '*' -sS -o /dev/null -w 'CDN: HTTP %{http_code}, total %{time_total}s\n' "http://cdn.test/cache-test.txt?demo=$DEMO"
+
+These are individual end-to-end measurements, not P50/P95. CDN
+includes DNS while direct IP does not. For a controlled comparison,
+use --resolve as above for CDN and ensure the response is a cache HIT.
+
+9. EDGE FAILOVER AND RECOVERY
+-----------------------------
+sudo ip netns exec cdn-client-a dig cdn.test +short
+sudo ip netns exec cdn-client-a curl --noproxy '*' -i http://cdn.test/cache-test.txt
+
+Pause the edge actually selected (example: edge1, 10.10.3.10):
+sudo docker compose pause edge1
+sudo docker compose ps
+
+Wait for the DNS health check to detect failure. Repeat:
+sudo ip netns exec cdn-client-a dig cdn.test +short
+sudo ip netns exec cdn-client-a curl --noproxy '*' --max-time 10 -i http://cdn.test/cache-test.txt
+
+Expected: another healthy edge returns HTTP 200. Check X-Edge and DNS
+logs. Do not claim failover succeeded if the request fails.
+Restore the same edge you paused:
+sudo docker compose unpause edge1
+sudo docker compose ps
+
+10. SHOW EXISTING EVALUATION RESULTS
+------------------------------------
+ls -lh results
+ls -lh workload
+ls -lh captures
+
+Show the actual CSV files, graphs, cache hit ratio, origin offload,
+P50/P95 latency and failover measurements. Do not rerun the full
+workload during a short demonstration unless required.
+Inspect workload runner options before running new experiments:
+python3 scripts/06-run-workload.py --help
+python3 scripts/07-run-parallel.py --help
+
+Inspect simulated network conditions:
+sudo ip netns exec cdn-r1 tc qdisc show
+sudo ip netns exec cdn-r2 tc qdisc show
+
+Three conditions x three independent runs = nine runs. Verify saved
+results and assignment requirements before claiming completion.
+
+11. OPTIONAL PACKET CAPTURE EVIDENCE
+-----------------------------------
+In a separate terminal, with DNS running:
+sudo ip netns exec cdn-client-a tshark -i any -p -f 'port 53' -w /tmp/dns-demo.pcapng
+
+In terminal 1:
+sudo ip netns exec cdn-client-a dig cdn.test
+
+Stop TShark with Ctrl+C, not the DNS server. Then:
+mkdir -p captures
+sudo cp /tmp/dns-demo.pcapng captures/
+sudo chown "$USER":"$(id -gn)" captures/dns-demo.pcapng
+
+For client-side HTTP headers, capture similarly:
+sudo ip netns exec cdn-client-a tshark -i any -p -f 'tcp port 80' -w /tmp/http-demo.pcapng
+
+Generate MISS/HIT requests in another terminal. Stop capture and copy:
+sudo cp /tmp/http-demo.pcapng captures/
+sudo chown "$USER":"$(id -gn)" captures/http-demo.pcapng
+
+Client-side captures show HTTP headers; proving origin offload also
+requires observing the edge-to-origin path or origin access logs.
+Open captures in Wireshark on Windows; use dns or http display filters.
+
+12. SHUTDOWN (OPTIONAL)
+-----------------------
+Stop DNS with Ctrl+C in terminal 2.
+Ensure any paused edge has been unpaused.
+sudo docker compose stop
+sudo docker compose ps -a
+
+NOTES
+-----
+Known script names and namespace names match the project terminal
+screenshots. Exact DNS startup arguments, initial topology script
+behavior and workload runner options are not source-verified.
+Rehearse before a viva. Expected outputs are not measured results.
