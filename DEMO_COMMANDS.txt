@@ -1,0 +1,452 @@
+MINI-CDN LIVE DEMO COMMANDS
+Muhammad Abdul Hadi Kashif | 24K-0715
+Repository: https://github.com/Hadi16838/Mini-CDN
+Updated: 29 November 2026
+============================================================
+
+HOW TO USE THIS FILE
+Open this file beside your Ubuntu terminal. Copy ONE command block
+at a time; this is a reference, not a script to execute all at once.
+Run all commands from ~/mini-cdn (use your actual folder if different).
+
+TERMINAL 1: startup and demo commands.
+TERMINAL 2: DNS server; leave it running throughout the demonstration.
+Optional TERMINAL 3: packet capture, only if requested.
+
+Before the audience arrives: complete sections 1-4.
+Live demo: sections 5-10. Show saved results in section 11.
+No long benchmark needs to run during the live demonstration.
+
+The core POC is working. Your video is already submitted through GCR.
+Annotated Wireshark screenshots and the three-network-condition,
+three-runs-per-condition evaluation are separate outstanding items.
+This guide demonstrates functionality; it does not complete those tests.
+
+Commands and DNS filename checked against repository commit 38bff2b.
+Expected outputs below describe success; they are not new measurements.
+
+
+1. START DOCKER AND EXISTING CONTAINERS -- TERMINAL 1
+============================================================
+
+cd ~/mini-cdn
+sudo -v
+sudo systemctl start docker
+sudo docker compose start
+sudo docker compose ps -a
+
+Expected: origin, edge1, edge2, edge3 are running.
+If containers do not exist, use:
+
+sudo docker compose up -d
+
+If an edge is shown as Paused, unpause that edge, for example:
+
+sudo docker compose unpause edge1
+
+Do NOT restart containers just to demonstrate failure. Use pause/unpause.
+
+
+2. CONNECT THE NETWORK AND ASSIGN IPs -- CHOOSE ONE CASE
+============================================================
+
+Check whether the lab namespaces already exist:
+
+sudo ip netns list
+
+CASE A: You rebooted Ubuntu and ALL lab namespaces are missing.
+Run these in order, stopping if any command fails:
+
+sudo bash scripts/01-routing.sh
+sudo bash scripts/02-connect-servers.sh
+sudo bash scripts/03-dns-network.sh
+
+01-routing.sh creates clients and routers, assigns their addresses,
+enables router IP forwarding, and adds routes.
+02-connect-servers.sh attaches the running containers to router 2
+and assigns origin/edge addresses.
+03-dns-network.sh creates the DNS namespace, assigns its address,
+and configures the clients' DNS resolver files.
+
+CASE B: Clients, routers and DNS namespaces already exist.
+After starting stopped containers, restore their manual connections:
+
+sudo bash scripts/reconnect-origin.sh
+sudo bash scripts/reconnect-edges.sh
+
+These scripts repair container-side interfaces after stop/start.
+They do not create the original client/router topology.
+
+If only cdn-dns is missing, and both clients plus R2's srvbr exist:
+
+sudo bash scripts/03-dns-network.sh
+
+Do NOT run the three initial setup scripts over an existing topology.
+If the topology is only partially present, inspect it before continuing.
+
+Quick verification:
+
+sudo ip -n cdn-client-a -br addr
+sudo ip -n cdn-client-b -br addr
+sudo ip -n cdn-r1 -br addr
+sudo ip -n cdn-r2 -br addr
+sudo ip -n cdn-dns -br addr
+sudo ip netns exec cdn-client-a ping -c 2 -W 2 10.10.6.10
+
+Address reference:
+Client A       10.10.1.10/24   gateway 10.10.1.1
+Client B       10.10.2.10/24   gateway 10.10.2.1
+R1 client A    10.10.1.1/24
+R1 client B    10.10.2.1/24
+R1 transit     10.10.12.1/30
+R2 transit     10.10.12.2/30
+R2 edge links  10.10.3.1/24, 10.10.4.1/24, 10.10.5.1/24
+R2 srvbr       10.10.6.1/24
+Edge1          10.10.3.10/24   gateway 10.10.3.1
+Edge2          10.10.4.10/24   gateway 10.10.4.1
+Edge3          10.10.5.10/24   gateway 10.10.5.1
+Origin         10.10.6.10/24   gateway 10.10.6.1
+DNS            10.10.6.53/24   gateway 10.10.6.1
+HTTP: TCP 80. DNS: UDP/TCP 53.
+
+
+3. PREPARE METRICS AND THE EXISTING DEMO DELAY PROFILE
+============================================================
+
+Install the saved origin metrics configuration. The write command
+intentionally accepts input; read-only exec commands disable input.
+
+sudo docker compose exec -T origin sh -c 'cat > /etc/nginx/conf.d/default.conf' < origin/metrics/default.conf
+sudo docker compose exec --interactive=false -T origin nginx -t
+
+Only if nginx -t succeeds:
+
+sudo docker compose exec --interactive=false -T origin nginx -s reload
+
+Restore the profile used in the existing reduced demonstration:
+
+sudo ip netns exec cdn-r1 tc qdisc replace dev r1r2 root netem delay 20ms
+sudo ip netns exec cdn-r2 tc qdisc replace dev r2r1 root netem delay 20ms
+sudo ip netns exec cdn-r2 tc qdisc replace dev r2e1 root netem delay 5ms
+sudo ip netns exec cdn-r2 tc qdisc replace dev r2e2 root netem delay 15ms
+sudo ip netns exec cdn-r2 tc qdisc replace dev r2e3 root netem delay 30ms
+sudo ip netns exec cdn-r2 tc qdisc replace dev r2org root netem delay 80ms
+
+These commands intentionally set this demo profile. They do not
+represent three independent experimental conditions.
+The transit adds 20 ms in each direction; regional rules affect
+outgoing packets on the named R2 interfaces.
+
+
+4. START DNS -- TERMINAL 2
+============================================================
+
+Open a second terminal:
+
+cd ~/mini-cdn
+sudo ip netns exec cdn-dns ss -lunp
+
+If a DNS listener already exists on port 53, keep its existing process.
+Otherwise run the actual project filename:
+
+sudo ip netns exec cdn-dns python3 -u dns/server.py
+
+Expected: DNS listening on 10.10.6.53:53, and health messages for edges.
+Leave this terminal running. Use TERMINAL 1 for all following commands.
+If startup says "Address already in use", do not start a duplicate.
+
+Before presenting, verify all three health endpoints:
+
+for subnet in 3 4 5; do
+  sudo ip netns exec cdn-client-a curl --noproxy '*' --max-time 3 -sS -i "http://10.10.$subnet.10/healthz"
+done
+
+Expected: three HTTP 200 responses with body "ok".
+/healthz checks edge responsiveness, not CPU load or origin health.
+
+
+5. SHOW THE ROUTED TOPOLOGY -- START OF LIVE DEMO
+============================================================
+
+cd ~/mini-cdn
+sudo docker compose ps
+sudo ip -n cdn-r1 route
+sudo ip -n cdn-r2 route
+sudo ip netns exec cdn-client-a traceroute -n -I -m 5 -w 1 10.10.3.10
+
+Expected path: 10.10.1.1 -> 10.10.12.2 -> 10.10.3.10.
+
+SAY: "Two clients on different subnets reach the servers through two
+Linux routers. Docker runs the origin and three Nginx edges; virtual
+Ethernet links and static routes provide the network."
+
+
+6. SHOW DNS SELECTION FOR TWO DIFFERENT CLIENTS
+============================================================
+
+sudo ip netns exec cdn-client-a dig @10.10.6.53 cdn.test A +noall +answer
+sudo ip netns exec cdn-client-b dig @10.10.6.53 cdn.test A +noall +answer
+
+Expected with all edges healthy:
+Client A -> 10.10.3.10 (edge1).
+Client B -> 10.10.4.10 (edge2).
+The answer includes a TTL of 5 seconds.
+
+sudo ip netns exec cdn-client-a curl --noproxy '*' --max-time 10 -i http://cdn.test/cache-test.txt
+sudo ip netns exec cdn-client-b curl --noproxy '*' --max-time 10 -i http://cdn.test/cache-test.txt
+
+Show HTTP 200 and X-Edge: edge1 / edge2.
+
+SAY: "DNS returns an edge IP based on the client's subnet and edge
+health. The client then connects directly to that edge. DNS does not
+forward the HTTP request. This is configured preference, not automatic
+measurement of the closest or least-loaded server."
+
+
+7. SHOW DIRECT ORIGIN, THEN A CLEAR CACHE MISS AND HIT
+============================================================
+
+First show that the origin serves the content directly:
+
+sudo ip netns exec cdn-client-a curl --noproxy '*' --max-time 10 -i http://10.10.6.10/cache-test.txt
+
+Now create one fresh 100 KB demo object. Keep this terminal open so
+the variable below remains available for sections 7 and 8.
+
+demo_tag="live-demo-$(date +%s%N)"
+cp origin/content/catalog/object-0001.svg "origin/content/$demo_tag.svg"
+
+Request this SAME new URL twice, one command after the other:
+
+sudo ip netns exec cdn-client-a curl --noproxy '*' --max-time 15 -sS -D - -o /dev/null -H "X-CDN-Run: $demo_tag" "http://cdn.test/$demo_tag.svg"
+sudo ip netns exec cdn-client-a curl --noproxy '*' --max-time 15 -sS -D - -o /dev/null -H "X-CDN-Run: $demo_tag" "http://cdn.test/$demo_tag.svg"
+
+Expected:
+First:  HTTP 200, Content-Length: 102400, X-Cache: MISS, X-Edge: edge1.
+Second: HTTP 200, Content-Length: 102400, X-Cache: HIT,  X-Edge: edge1.
+
+SAY: "The first request fetches the object from the origin and stores
+it at edge1. The second request is served from that edge's cache."
+
+Do not change demo_tag between the two requests.
+Do not wait over five minutes between requests: freshness can expire.
+
+
+8. SHOW THAT A HIT AVOIDS AN ORIGIN REQUEST
+============================================================
+
+Immediately after the two requests above:
+
+sudo timeout 10s docker compose exec --interactive=false -T origin cat /var/log/nginx/origin-metrics.jsonl | grep -F "$demo_tag"
+
+Expected: ONE matching origin log entry with HTTP 200 and body_bytes
+102400, despite TWO client requests to the edge.
+
+SAY: "The MISS reached the origin. The HIT did not, so this repeated
+request saves one origin request and 102,400 response-body bytes."
+
+If nothing matches, verify origin metrics configuration and the
+X-CDN-Run header. Empty output is not proof of offload.
+If more entries match, inspect them; do not claim exactly one.
+
+For a short illustrative latency comparison, use the same object:
+
+sudo ip netns exec cdn-client-a curl --noproxy '*' --max-time 15 -sS -o /dev/null -w 'Origin: HTTP %{http_code}, total %{time_total}s\n' "http://10.10.6.10/$demo_tag.svg"
+sudo ip netns exec cdn-client-a curl --noproxy '*' --max-time 15 -sS -D - -o /dev/null -w 'CDN: HTTP %{http_code}, total %{time_total}s\n' "http://cdn.test/$demo_tag.svg"
+
+Check X-Cache: HIT for the CDN request. Individual timings vary;
+these two requests are not mean, p50 or p95 measurements.
+The CDN hostname also incurs DNS resolution; origin uses its IP.
+Show the saved evaluation for statistical results.
+
+
+9. SIMULATE EDGE1 FAILURE AND SHOW FALLBACK
+============================================================
+
+Precondition: section 6 shows Client A on edge1 and Client B on edge2.
+Keep DNS running in terminal 2.
+
+sudo docker compose pause edge1
+sudo docker compose ps
+
+Wait approximately 5 seconds for the health monitor, then run:
+
+sudo ip netns exec cdn-client-a dig @10.10.6.53 cdn.test A +short
+sudo ip netns exec cdn-client-a curl --noproxy '*' --max-time 10 -i http://cdn.test/cache-test.txt
+sudo ip netns exec cdn-client-b curl --noproxy '*' --max-time 10 -i http://cdn.test/cache-test.txt
+
+Expected:
+Client A -> 10.10.5.10, HTTP 200, X-Edge: edge3.
+Client B -> HTTP 200, X-Edge: edge2.
+A fallback MISS is normal if edge3 has not cached this object.
+
+SAY: "Edge1 is unavailable. The health monitor excludes it from DNS
+answers. Client A uses its next preferred healthy edge, edge3.
+Client B continues using edge2."
+
+If the first query still returns edge1, wait briefly and repeat.
+Show actual DNS and HTTP results; a failed request is not success.
+This demonstrates routing of NEW requests, not migration of an
+existing TCP connection. This manual sequence does not measure
+precise failover time.
+
+
+10. RESTORE EDGE1 AND SHOW RECOVERY -- DO NOT SKIP
+============================================================
+
+sudo docker compose unpause edge1
+
+Wait approximately 5 seconds, then:
+
+sudo ip netns exec cdn-client-a curl --noproxy '*' --max-time 3 -i http://10.10.3.10/healthz
+sudo ip netns exec cdn-client-a dig @10.10.6.53 cdn.test A +short
+sudo ip netns exec cdn-client-a curl --noproxy '*' --max-time 10 -i http://cdn.test/cache-test.txt
+sudo docker compose ps
+
+Expected: health HTTP 200, DNS 10.10.3.10, X-Edge: edge1.
+Repeat the DNS/HTTP checks after a short wait if necessary.
+
+SAY: "Once edge1 becomes healthy, Client A returns to its preferred
+edge. Unpause preserves our manual network connections."
+
+Use "unpause", not "resume" or "restart".
+If you accidentally restarted, reconnect the edges using section 2B,
+then reapply their delay rules from section 3 and verify health.
+
+
+11. SHOW SAVED EVALUATION AND CAPTURE EVIDENCE
+============================================================
+
+Do not rerun the long workload during the live demo.
+
+python3 -m json.tool results/demo-1795493527/comparison.json
+python3 -m json.tool results/demo-1795493527/origin/summary.json
+python3 -m json.tool results/demo-1795493527/cdn/summary.json
+cat results/failover-1795493370.txt
+ls -lh captures/*.pcapng
+
+Known saved reduced experiment:
+- 1,000 requests per endpoint; alpha 0.8; eight workers.
+- Both endpoint runs completed with zero failures.
+- Cache HIT ratio: 53.7%.
+- Origin requests: 1,000 direct versus 463 through CDN.
+- Origin response-body bytes avoided: 54,988,800 (53.7%).
+- Origin p50/p95: 1,059.073 / 1,969.291 ms.
+- CDN p50/p95: 344.932 / 632.666 ms.
+- Separate saved failover observation: 3.741 seconds.
+These are the recorded experiment's values, not guaranteed demo values.
+
+The repository contains captures for DNS, MISS/HIT, direct origin,
+latency comparison and failover. To show a capture already collected:
+
+wireshark captures/dns-routing.pcapng
+
+Use display filter "dns" and expand a response to show its answer.
+For HTTP:
+
+wireshark captures/cache-hit-miss.pcapng
+
+Use display filter "http" and inspect response headers. Annotated
+screenshots remain separate deliverables; opening a capture alone
+does not create them.
+
+For current traffic shaping:
+
+sudo ip netns exec cdn-r1 tc qdisc show
+sudo ip netns exec cdn-r2 tc qdisc show
+
+If asked about the remaining evaluation:
+"Three network conditions, repeated three times each, are separate
+from this functional demo and the saved single-condition results."
+Do not describe three different edges or three Zipf alphas as three
+independently repeated network-condition experiments.
+
+
+12. QUICK TROUBLESHOOTING
+============================================================
+
+"Could not resolve host":
+- Check terminal 2: is dns/server.py running?
+- Check: sudo ip netns exec cdn-client-a cat /etc/resolv.conf
+- Expected nameserver: 10.10.6.53.
+- Check explicit DNS query from section 6.
+
+HTTP 502:
+- The edge replied but could not obtain a valid origin response.
+- Check direct origin HTTP from section 7.
+- If the origin container restarted, use reconnect-origin.sh.
+- Inspect:
+  sudo docker compose logs --tail 20 edge1
+  sudo docker compose logs --tail 20 origin
+
+/healthz gives 404:
+- Inspect the active config, not a historical routed.conf backup:
+  sudo docker compose exec --interactive=false -T edge1 cat /etc/nginx/conf.d/default.conf
+- Active host file is edge1/conf.d/default.conf.
+- It should contain location = /healthz with return 200 "ok\n".
+- After editing the correct file, nginx -t must succeed before reload.
+
+Read-only docker compose exec appears to hang:
+- Press Ctrl+C to stop that read command.
+- Use --interactive=false -T, as in section 8.
+
+Namespace already exists:
+- Do not run initial topology creation again. Use section 2B.
+
+"Container is not paused" on unpause:
+- It is already unpaused. Check compose ps and /healthz.
+
+First request already HIT:
+- Generate a new demo_tag and copy a new object as in section 7.
+
+Optional inspection if the teacher asks where the cache/config is:
+sudo docker compose exec --interactive=false -T edge1 nginx -T
+sudo docker compose exec --interactive=false -T edge1 ls -R /var/cache/nginx/mini
+
+Cache entries are Nginx-managed files with hashed names, not ordinary
+copies named object-0001.svg.
+
+
+13. FINISH THE DEMO / OPTIONAL SHUTDOWN
+============================================================
+
+Ensure edge1 is unpaused and recovery has succeeded.
+Stop DNS with Ctrl+C in TERMINAL 2 only when finished.
+
+In terminal 1, if you want to stop the containers:
+
+sudo docker compose stop
+sudo docker compose ps -a
+
+The next start may require section 2B to restore container interfaces.
+If you shut down/reboot Ubuntu, rebuild missing namespaces with 2A.
+Do not use docker compose down just to pause your study/demo session.
+
+
+14. PUT THIS COMMAND FILE IN GITHUB
+============================================================
+
+Download this file as DEMO_COMMANDS.txt into Ubuntu Downloads, then:
+
+cd ~/mini-cdn
+cp "$HOME/Downloads/DEMO_COMMANDS.txt" ./DEMO_COMMANDS.txt
+git add DEMO_COMMANDS.txt
+git diff --cached -- DEMO_COMMANDS.txt
+git commit -m "Add verified live demo command guide"
+git push
+
+If your browser saved a different filename, use that actual filename
+in the cp command. This stages only the command guide.
+
+At the demonstration, open it using:
+
+gedit ~/mini-cdn/DEMO_COMMANDS.txt
+
+SHORT SPEAKING SUMMARY
+"This Mini-CDN routes two client subnets through two routers. A custom
+DNS service selects healthy Nginx edges by client subnet. Edges fetch
+uncached objects from the origin and serve fresh cache hits locally.
+We demonstrate different client selections, MISS then HIT, fewer
+origin requests, failover when edge1 is paused, and recovery when
+edge1 is unpaused."
+
