@@ -1,0 +1,3 @@
+endpoint,requests,successful,failures,mean_ms,within_run_sd_ms,p50_ms,p95_ms,cache_hits
+origin,1000,1000,0,1111.755689,389.7005949134414,1059.073,1969.291,0
+cdn,1000,1000,0,444.607351,152.38644394740214,344.932,632.666,537
